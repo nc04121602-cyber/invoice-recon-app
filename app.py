@@ -252,58 +252,6 @@ with right:
             refresh([("success", f"匯入 {added} 張發票，對帳結果已更新")]
                     + [("warning", e) for e in errors])
 
-    # --- 3. 照片辨識 ---
-    with tab_ocr:
-        st.caption("上傳發票照片，系統會辨識文字並自動帶入欄位；辨識不一定準確，請確認後再加入。")
-        image = st.file_uploader("選擇發票照片", type=["png", "jpg", "jpeg"], key="ocr_upload")
-        if image is not None:
-            st.image(image)
-            if st.button("開始辨識", key="ocr_run"):
-                # 先用 Tesseract（雲端版用這個）；沒有的話再試 easyocr（本機版）
-                with st.spinner("辨識中……"):
-                    text = helpers.ocr_with_tesseract(image.getvalue())
-                if text is None:
-                    try:
-                        reader = get_ocr_reader()
-                        with st.spinner("辨識中……"):
-                            text = "\n".join(reader.readtext(image.getvalue(), detail=0))
-                    except ImportError:
-                        text = None
-                if text is None:
-                    st.error("這個環境沒有安裝文字辨識工具（Tesseract 或 easyocr），請改用手動輸入或匯入 CSV")
-                else:
-                    st.session_state.ocr_text = text
-                    st.session_state.ocr_fields = helpers.parse_ocr_text(text, known_items, known_vendors)
-
-        fields = st.session_state.ocr_fields
-        if fields is not None:
-            with st.expander("辨識出的原始文字"):
-                st.text(st.session_state.ocr_text)
-            if fields["統一編號"]:
-                st.caption(f"辨識到的統一編號：{fields['統一編號']}")
-            with st.form("ocr_form"):
-                st.markdown("**請確認辨識結果**")
-                no = st.text_input("發票號碼", value=fields["發票號碼"], key="o_no")
-                default_date = date.fromisoformat(fields["發票日期"]) if fields["發票日期"] else date(2026, 11, 1)
-                d = st.date_input("發票日期", value=default_date, key="o_date")
-                v_index = known_vendors.index(fields["廠商"]) if fields["廠商"] in known_vendors else 0
-                v = st.selectbox("廠商", known_vendors, index=v_index, key="o_vendor")
-                i_index = known_items.index(fields["品項"]) if fields["品項"] in known_items else 0
-                it = st.selectbox("品項", known_items, index=i_index, key="o_item")
-                qty = st.number_input("數量（計價單位）", min_value=0, step=100,
-                                      value=int(fields["數量"] or 0), key="o_qty")
-                price = st.number_input("單價", min_value=0.0, step=0.1, format="%.2f",
-                                        value=float(fields["單價"] or 0), key="o_price")
-                amount = st.number_input("金額", min_value=0.0, step=100.0,
-                                         value=float(fields["金額"] or 0), key="o_amount")
-                if st.form_submit_button("確認並加入比對", type="primary"):
-                    if no.strip() == "" or qty == 0:
-                        st.error("請填寫發票號碼和數量")
-                    elif add_invoice(helpers.make_invoice(no, d.isoformat(), v, it, qty, price,
-                                                          amount, conversion)):
-                        st.session_state.ocr_fields = None
-                        refresh([("success", f"已加入發票 {no.strip().upper()}，對帳結果已更新")])
-
     # --- 已輸入的發票 ---
     st.divider()
     st.markdown(f"**已輸入的發票（{len(st.session_state.invoices)} 張）**")
