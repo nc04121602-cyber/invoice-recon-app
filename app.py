@@ -20,13 +20,33 @@ st.set_page_config(page_title="月結發票對帳", page_icon="🧾", layout="wi
 # ---------- 畫面樣式：藍色系；只有差異的數字用紅色 ----------
 st.markdown("""
 <style>
-.cell { padding: 6px 4px; font-size: 15px; color: #1B2A3A; }
+/* ===== 對帳表格 ===== */
+.cell { padding: 6px 4px; font-size: 15px; color: #1B2A3A; white-space: nowrap; }
 .num { text-align: right; }
+.sub { display: block; font-size: 12px; color: #6B7A8C; }           /* 品項下方的廠商小字 */
 /* 有差異的數字：淡紅底、深紅粗體字（整體藍色系中最醒目） */
-.alert { background: #FAD4D0; color: #A61B1B; font-weight: bold; border-radius: 4px; padding: 6px 8px; text-align: right; }
+.alert { background: #FAD4D0; color: #A61B1B; font-weight: bold; border-radius: 4px;
+         padding: 6px 8px; text-align: right; white-space: nowrap; }
 .reason { color: #1F4E8C; font-size: 13px; }
-.head { font-weight: bold; color: #1F4E8C; border-bottom: 2px solid #9DBCE0; padding-bottom: 4px; }
+.head { font-weight: bold; color: #1F4E8C; border-bottom: 2px solid #9DBCE0; padding-bottom: 4px; white-space: nowrap; }
 .reason-box { background: #E8F1FB; border-left: 5px solid #1F5FA8; padding: 10px 14px; border-radius: 4px; color: #13365F; }
+
+/* ===== Streamlit 內建元件改成藍色 =====
+   這部分依賴 Streamlit 內部的命名，Streamlit 更新版本後可能需要調整 */
+/* 主要按鈕：產生請款單、加入比對 */
+button[kind="primary"], [data-testid="stBaseButton-primary"] {
+    background-color: #1F5FA8 !important; border-color: #1F5FA8 !important; color: #FFFFFF !important; }
+button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover {
+    background-color: #174A84 !important; border-color: #174A84 !important; }
+/* 一般按鈕：清空所有發票、刪除、下載（滑鼠移上去時變藍） */
+button[kind="secondary"]:hover, [data-testid="stBaseButton-secondary"]:hover {
+    border-color: #1F5FA8 !important; color: #1F5FA8 !important; }
+/* 分頁：選中的文字和底線 */
+.stTabs [data-baseweb="tab"][aria-selected="true"] { color: #1F5FA8 !important; }
+.stTabs [data-baseweb="tab-highlight"] { background-color: #1F5FA8 !important; }
+/* 輸入框點選時的外框 */
+[data-baseweb="input"]:focus-within, [data-baseweb="select"] > div:focus-within {
+    border-color: #1F5FA8 !important; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -121,8 +141,8 @@ with left:
     # --- 對帳表格 ---
     st.subheader("對帳總表")
     shown = rows
-    widths = [1.3, 1.1, 1.2, 1.2, 1.1, 1.4, 2.6, 1.3]
-    headers = ["品項", "廠商", "實收", "發票", "金額差", "結果", "可能差在哪裡", "動作"]
+    widths = [1.3, 1.2, 1.2, 1.0, 1.5, 2.6, 1.3]
+    headers = ["品項", "實收", "發票", "金額差", "結果", "可能差在哪裡", "動作"]
     for col, text in zip(st.columns(widths), headers):
         col.markdown(f"<div class='head'>{text}</div>", unsafe_allow_html=True)
 
@@ -132,27 +152,28 @@ with left:
     for r in shown:
         c = st.columns(widths)
         unit = r["計價單位"]
-        c[0].markdown(f"<div class='cell'>{r['品項']}</div>", unsafe_allow_html=True)
-        c[1].markdown(f"<div class='cell'>{r['廠商']}</div>", unsafe_allow_html=True)
-        c[2].markdown(f"<div class='cell num'>{r['實收數量']:,} {unit}</div>", unsafe_allow_html=True)
+        # 品項名稱下方用小字顯示廠商（少一欄，表格比較不擠）
+        c[0].markdown(f"<div class='cell'>{r['品項']}<span class='sub'>{r['廠商']}</span></div>",
+                      unsafe_allow_html=True)
+        c[1].markdown(f"<div class='cell num'>{r['實收數量']:,} {unit}</div>", unsafe_allow_html=True)
 
         # 有發票、而且數量不同 → 紅色提醒
         qty_css = "alert" if (r["數量差"] != 0 and r["發票數量"] > 0) else "cell num"
-        c[3].markdown(f"<div class='{qty_css}'>{r['發票數量']:,} {unit}</div>", unsafe_allow_html=True)
+        c[2].markdown(f"<div class='{qty_css}'>{r['發票數量']:,} {unit}</div>", unsafe_allow_html=True)
 
         if r["結果"] == "⏳ 待輸入發票":
-            c[4].markdown("<div class='cell num'>—</div>", unsafe_allow_html=True)
+            c[3].markdown("<div class='cell num'>—</div>", unsafe_allow_html=True)
         elif abs(r["金額差"]) > core.TOLERANCE:
-            c[4].markdown(f"<div class='alert'>{r['金額差']:+,.0f}</div>", unsafe_allow_html=True)
+            c[3].markdown(f"<div class='alert'>{r['金額差']:+,.0f}</div>", unsafe_allow_html=True)
         else:
-            c[4].markdown("<div class='cell num'>0</div>", unsafe_allow_html=True)
+            c[3].markdown("<div class='cell num'>0</div>", unsafe_allow_html=True)
 
-        c[5].markdown(f"<div class='cell'>{r['結果']}</div>", unsafe_allow_html=True)
-        c[6].markdown(f"<div class='reason'>{r['可能原因']}</div>", unsafe_allow_html=True)
+        c[4].markdown(f"<div class='cell'>{r['結果']}</div>", unsafe_allow_html=True)
+        c[5].markdown(f"<div class='reason'>{r['可能原因']}</div>", unsafe_allow_html=True)
 
         # 比對正確 → 最右邊出現「產生請款單」
         if r["結果"] == "✅ 可請款":
-            if c[7].button("產生請款單", key=f"req_{r['品項']}", type="primary"):
+            if c[6].button("產生請款單", key=f"req_{r['品項']}", type="primary"):
                 st.session_state.request_vendor = r["廠商"]
 
     st.caption("💡 核對正確（✅ 可請款）的品項，最右邊會出現「產生請款單」按鈕；"
