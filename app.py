@@ -4,7 +4,7 @@
 #
 # 對帳的計算全部沿用 main.py；這個檔案只負責「畫面」：
 #   左邊：主儀表板（系統入庫資料＋對帳結果），比對正確時出現「產生請款單」
-#   右邊：發票輸入（手動輸入、匯入 CSV、照片辨識）
+#   右邊：發票輸入（手動輸入、匯入 CSV）
 # ==========================================================
 
 from datetime import date
@@ -41,18 +41,8 @@ if "invoices" not in st.session_state:
     st.session_state.invoices = []
 if "request_vendor" not in st.session_state:
     st.session_state.request_vendor = None
-if "ocr_fields" not in st.session_state:
-    st.session_state.ocr_fields = None
-    st.session_state.ocr_text = ""
 if "messages" not in st.session_state:
     st.session_state.messages = []     # 重新整理畫面後要顯示的訊息
-
-
-@st.cache_resource(show_spinner="第一次使用需要下載辨識模型，請稍候……")
-def get_ocr_reader():
-    # 文字辨識模型很大，用 cache_resource 讓它只載入一次
-    import easyocr
-    return easyocr.Reader(["ch_tra", "en"], gpu=False)
 
 
 def refresh(messages):
@@ -75,19 +65,9 @@ def add_invoice(invoice):
 
 
 # ==========================================================
-# 側邊欄：篩選與範例資料
+# 側邊欄：只保留「清空所有發票」
 # ==========================================================
-st.sidebar.header("🔍 篩選")
-vendor_filter = st.sidebar.multiselect("廠商", known_vendors, default=known_vendors)
-status_options = ["✅ 可請款", "⚠️ 有差異", "❌ 有發票無入庫", "⏳ 待輸入發票"]
-status_filter = st.sidebar.multiselect("對帳結果", status_options, default=status_options)
-
-st.sidebar.divider()
-st.sidebar.header("🧪 示範用")
-if st.sidebar.button("載入範例發票（10 張）", key="load_sample"):
-    sample, errors = helpers.parse_invoice_csv(open("data/invoices.csv", "rb").read(), conversion)
-    st.session_state.invoices = sample
-    st.session_state.request_vendor = None
+st.sidebar.header("🧹 發票管理")
 if st.sidebar.button("清空所有發票", key="clear_all"):
     st.session_state.invoices = []
     st.session_state.request_vendor = None
@@ -115,16 +95,16 @@ with left:
     m3.metric("❌ 有發票無入庫", sum(1 for r in rows if r["結果"] == "❌ 有發票無入庫"))
     m4.metric("⏳ 待輸入發票", sum(1 for r in rows if r["結果"] == "⏳ 待輸入發票"))
 
-    # --- 對帳表格（依篩選條件顯示） ---
+    # --- 對帳表格 ---
     st.subheader("對帳總表")
-    shown = [r for r in rows if r["廠商"] in vendor_filter and r["結果"] in status_filter]
+    shown = rows
     widths = [1.3, 1.1, 1.2, 1.2, 1.1, 1.4, 2.6, 1.3]
     headers = ["品項", "廠商", "實收", "發票", "金額差", "結果", "可能差在哪裡", "動作"]
     for col, text in zip(st.columns(widths), headers):
         col.markdown(f"<div class='head'>{text}</div>", unsafe_allow_html=True)
 
     if len(shown) == 0:
-        st.info("沒有符合篩選條件的品項")
+        st.info("目前沒有任何品項")
 
     for r in shown:
         c = st.columns(widths)
@@ -211,7 +191,7 @@ with right:
             st.warning(text)
     st.session_state.messages = []
 
-    tab_manual, tab_csv, tab_ocr = st.tabs(["手動輸入", "匯入 CSV", "照片辨識"])
+    tab_manual, tab_csv = st.tabs(["手動輸入", "匯入 CSV"])
 
     # --- 1. 手動輸入 ---
     with tab_manual:
@@ -260,9 +240,5 @@ with right:
             "發票號碼": v["發票號碼"], "品項": v["品項"],
             "數量": v["數量"], "單價": v["單價"], "金額": round(v["金額"]),
         } for v in st.session_state.invoices], hide_index=True)
-        if st.button("刪除最後一張", key="delete_last"):
-            st.session_state.invoices.pop()
-            st.session_state.request_vendor = None
-            st.rerun()
     else:
-        st.caption("還沒有發票。可以手動輸入、匯入 CSV、上傳照片，或在左側載入範例發票。")
+        st.caption("還沒有發票。可以手動輸入或匯入 CSV。")
