@@ -1,0 +1,11 @@
+invoice-recon-app / .streamlit / config.toml
+# App 的整體顏色（藍色系）
+[theme]
+base = "light"
+primaryColor = "#1F5FA8"            # 按鈕、選取中的項目
+backgroundColor = "#FFFFFF"         # 主畫面背景
+secondaryBackgroundColor = "#EEF4FB" # 側邊欄、輸入框的淡藍底
+textColor = "#1B2A3A"               # 文字（深藍灰，比純黑柔和）
+
+[browser]
+gatherUsageStats = false
