@@ -46,32 +46,55 @@ if "messages" not in st.session_state:
 
 
 def refresh(messages):
-    # 加入發票後重新整理畫面，左邊的對帳結果才會更新
+    # 匯入發票後重新整理畫面，左邊的對帳結果才會更新
     st.session_state.messages = messages
     st.rerun()
 
 
-def add_invoice(invoice):
+def try_add(invoice):
     # 加入一張發票；發票號碼重複就擋下來（避免重複請款）
+    # 回傳：是否加入成功、要顯示的訊息
     numbers = [v["發票號碼"] for v in st.session_state.invoices]
     if invoice["發票號碼"] in numbers:
-        st.error(f"發票號碼 {invoice['發票號碼']} 已經存在，可能是重複請款，未加入")
-        return False
+        return False, [("error", f"發票號碼 {invoice['發票號碼']} 已經存在，可能是重複請款，未加入")]
+    messages = []
     if not helpers.check_invoice_no(invoice["發票號碼"]):
-        st.warning(f"{invoice['發票號碼']} 不是「2 個英文字母＋8 個數字」的格式，請再確認")
+        messages.append(("warning", f"{invoice['發票號碼']} 不是「2 個英文字母＋8 個數字」的格式，請再確認"))
     st.session_state.invoices.append(invoice)
     st.session_state.request_vendor = None
-    return True
+    messages.append(("success", f"已加入發票 {invoice['發票號碼']}，對帳結果已更新"))
+    return True, messages
 
 
-# ==========================================================
-# 側邊欄：只保留「清空所有發票」
-# ==========================================================
-st.sidebar.header("🧹 發票管理")
-if st.sidebar.button("清空所有發票", key="clear_all"):
+# 以下三個函式是「按鈕按下去要做的事」（on_click），
+# Streamlit 會在畫面重新整理之前先執行它們，所以左邊的結果會馬上更新
+def add_manual():
+    s = st.session_state
+    if s.m_no.strip() == "" or s.m_qty == 0 or s.m_price == 0:
+        s.messages = [("error", "請填寫發票號碼、數量和單價")]
+        return
+    invoice = helpers.make_invoice(s.m_no, s.m_date.isoformat(), s.m_vendor, s.m_item,
+                                   s.m_qty, s.m_price, s.m_amount, conversion)
+    ok, s.messages = try_add(invoice)
+    if ok:                      # 加入成功後清空欄位，方便輸入下一張
+        s.m_no = ""
+        s.m_qty = 0
+        s.m_price = 0.0
+        s.m_amount = 0.0
+
+
+def delete_invoice(invoice_no):
+    st.session_state.invoices = [v for v in st.session_state.invoices
+                                 if v["發票號碼"] != invoice_no]
+    st.session_state.request_vendor = None
+    st.session_state.messages = [("success", f"已刪除發票 {invoice_no}")]
+
+
+def clear_invoices():
     st.session_state.invoices = []
     st.session_state.request_vendor = None
-st.sidebar.caption("資料皆為模擬資料")
+    st.session_state.messages = [("success", "已清空所有發票")]
+
 
 # ==========================================================
 # 計算對帳結果（沿用 main.py 的 summarize）
@@ -86,7 +109,7 @@ left, right = st.columns([7, 3], gap="large")
 # ==========================================================
 with left:
     st.title("🧾 月結發票對帳")
-    st.caption(f"對帳月份：{core.MONTH}　｜　系統入庫 {len(receipts)} 筆　｜　已輸入發票 {len(st.session_state.invoices)} 張")
+    st.caption(f"對帳月份：{core.MONTH}　｜　系統入庫 {len(receipts)} 筆　｜　已輸入發票 {len(st.session_state.invoices)} 張　｜　資料皆為模擬資料")
 
     # --- 摘要數字 ---
     m1, m2, m3, m4 = st.columns(4)
@@ -131,6 +154,9 @@ with left:
         if r["結果"] == "✅ 可請款":
             if c[7].button("產生請款單", key=f"req_{r['品項']}", type="primary"):
                 st.session_state.request_vendor = r["廠商"]
+
+    st.caption("💡 核對正確（✅ 可請款）的品項，最右邊會出現「產生請款單」按鈕；"
+               "每個品項的入庫與發票細節，請看下方「品項明細」。")
 
     # --- 請款單 ---
     vendor = st.session_state.request_vendor
@@ -187,29 +213,37 @@ with right:
     for kind, text in st.session_state.messages:
         if kind == "success":
             st.success(text)
+        elif kind == "error":
+            st.error(text)
         else:
             st.warning(text)
     st.session_state.messages = []
 
+    # 清空所有發票（放在手動輸入的上方）
+    st.button("🧹 清空所有發票", key="clear_all", on_click=clear_invoices,
+              disabled=len(st.session_state.invoices) == 0)
+
     tab_manual, tab_csv = st.tabs(["手動輸入", "匯入 CSV"])
 
-    # --- 1. 手動輸入 ---
+    # --- 1. 手動輸入（不用表單，數字會即時計算） ---
     with tab_manual:
-        with st.form("manual_form", clear_on_submit=True):
-            no = st.text_input("發票號碼", placeholder="AA00000001", key="m_no")
-            d = st.date_input("發票日期", value=date(2026, 11, 1), key="m_date")
-            v = st.selectbox("廠商", known_vendors, key="m_vendor")
-            it = st.selectbox("品項", known_items, key="m_item")
-            qty = st.number_input("數量（計價單位）", min_value=0, step=100, key="m_qty")
-            price = st.number_input("單價", min_value=0.0, step=0.1, format="%.2f", key="m_price")
-            amount = st.number_input("金額（留 0 會自動用數量 × 單價）", min_value=0.0,
-                                     step=100.0, key="m_amount")
-            if st.form_submit_button("加入比對", type="primary"):
-                if no.strip() == "" or qty == 0:
-                    st.error("請填寫發票號碼和數量")
-                elif add_invoice(helpers.make_invoice(no, d.isoformat(), v, it, qty, price,
-                                                      amount, conversion)):
-                    refresh([("success", f"已加入發票 {no.strip().upper()}，對帳結果已更新")])
+        st.text_input("發票號碼", placeholder="AA00000001", key="m_no")
+        st.date_input("發票日期", value=date(2026, 11, 1), key="m_date")
+        st.selectbox("廠商", known_vendors, key="m_vendor")
+        st.selectbox("品項", known_items, key="m_item")
+        unit = conversion[st.session_state.m_item]["計價單位"]
+        st.number_input("數量（計價單位）", min_value=0, step=100, key="m_qty")
+        st.number_input("單價", min_value=0.0, step=0.1, format="%.2f", key="m_price")
+        st.number_input("金額（填 0 就自動用 數量 × 單價）", min_value=0.0, step=100.0, key="m_amount")
+
+        auto_amount = st.session_state.m_qty * st.session_state.m_price
+        if st.session_state.m_amount == 0:
+            st.caption(f"數量 × 單價 ＝ {st.session_state.m_qty:,} {unit} × "
+                       f"{st.session_state.m_price:g} ＝ **{auto_amount:,.0f} 元**（將以此金額加入）")
+        else:
+            st.caption(f"數量 × 單價 ＝ {auto_amount:,.0f} 元；"
+                       f"將以你填的金額 **{st.session_state.m_amount:,.0f} 元**加入")
+        st.button("加入比對", type="primary", key="m_add", on_click=add_manual)
 
     # --- 2. 匯入 CSV ---
     with tab_csv:
@@ -232,13 +266,15 @@ with right:
             refresh([("success", f"匯入 {added} 張發票，對帳結果已更新")]
                     + [("warning", e) for e in errors])
 
-    # --- 已輸入的發票 ---
+    # --- 已輸入的發票（每一張都可以單獨刪除） ---
     st.divider()
     st.markdown(f"**已輸入的發票（{len(st.session_state.invoices)} 張）**")
-    if len(st.session_state.invoices) > 0:
-        st.dataframe([{
-            "發票號碼": v["發票號碼"], "品項": v["品項"],
-            "數量": v["數量"], "單價": v["單價"], "金額": round(v["金額"]),
-        } for v in st.session_state.invoices], hide_index=True)
-    else:
+    if len(st.session_state.invoices) == 0:
         st.caption("還沒有發票。可以手動輸入或匯入 CSV。")
+    for v in st.session_state.invoices:
+        a, b = st.columns([5, 1])
+        a.markdown(f"<div class='cell'>{v['發票號碼']}　{v['品項']}<br>"
+                   f"<span style='color:#6B7A8C;font-size:13px'>{v['數量']:,} × {v['單價']:g} ＝ "
+                   f"{round(v['金額']):,} 元</span></div>", unsafe_allow_html=True)
+        b.button("🗑", key=f"del_{v['發票號碼']}", help="刪除這張發票",
+                 on_click=delete_invoice, args=(v["發票號碼"],))
