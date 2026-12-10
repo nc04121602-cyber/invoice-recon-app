@@ -115,44 +115,6 @@ def invoice_csv_template():
     return ("發票號碼,發票日期,廠商,品項,數量,單價,金額\n"
             "AA00000001,2026-11-04,好味食品,豬肉水餃,5000,3.0,15000\n").encode("utf-8-sig")
 
-
-# ---------- 照片辨識：用 Tesseract 把照片轉成文字 ----------
-def ocr_with_tesseract(image_bytes):
-    # 回傳辨識出的文字；這台電腦（或雲端）沒有安裝 Tesseract 時回傳 None
-    try:
-        import pytesseract
-        from PIL import Image, ImageOps
-    except ImportError:
-        return None
-    try:
-        image = Image.open(io.BytesIO(image_bytes))
-        image = ImageOps.exif_transpose(image)          # 手機照片轉正
-        image = ImageOps.grayscale(image)               # 轉成黑白，比較好辨識
-        if image.width < 1500:                          # 圖片太小就放大兩倍
-            image = image.resize((image.width * 2, image.height * 2))
-        # chi_tra = 繁體中文，eng = 英文和數字
-        return pytesseract.image_to_string(image, lang="chi_tra+eng")
-    except Exception:
-        # 沒裝 Tesseract 程式、或沒有繁體中文語言檔
-        return None
-
-
-# ---------- 照片辨識後的文字 → 發票欄位 ----------
-def parse_ocr_text(text, known_items, known_vendors):
-    # 辨識出來的文字不一定準確，這裡只「猜」出能猜的欄位，
-    # 最後一定要讓使用者確認、修正後才加入對帳
-    result = {"發票號碼": "", "發票日期": None, "金額": None,
-              "品項": None, "廠商": None, "統一編號": "",
-              "數量": None, "單價": None}
-    upper = text.upper()
-    compact = re.sub(r"\s", "", text)
-
-    m = re.search(r"([A-Z]{2})[-\s]?(\d{8})", upper)
-    if m:
-        result["發票號碼"] = m.group(1) + m.group(2)
-
-    result["發票日期"] = normalize_date(text)
-
     # 找「總計／合計／金額」後面的數字，取最後一個（通常是總金額）
     amounts = re.findall(r"(?:總計|合計|總金額|金額)[^\d]{0,6}([\d,]+)", compact)
     if len(amounts) > 0:
